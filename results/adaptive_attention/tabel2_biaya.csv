@@ -1,0 +1,4 @@
+Aspek,A: Baseline,B: + Adaptive Attention,Delta (B-A)
+Jumlah parameter,"1,525,031","1,587,642","+62,611 (+4.11%)"
+Latensi inferensi (ms/citra),5.72,7.03,+1.31
+Waktu latih (menit/run),22.8,20.5,

@@ -1,0 +1,36 @@
+# Model weights & large binary prediction dumps
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npz
+*.npy
+*.h5
+
+# Archives & datasets
+*.zip
+*.tar.gz
+data/
+kaggle.json
+
+# External references & local draft/duplicate documents
+ref/
+PROPOSAL.docx
+LAPORAN_Kelompok1_Adaptive_Attention.docx
+Tabel_Pengujian_Kuantitatif_Adaptive_Attention_HAM10000.docx
+Tabel_Pengujian_Klasifikasi_Penyakit_Tanaman.docx
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*.docx
+~$*.pptx
+.vscode/

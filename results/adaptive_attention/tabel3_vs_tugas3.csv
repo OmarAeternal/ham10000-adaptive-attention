@@ -1,0 +1,9 @@
+Metrik,Tugas 3 (lama),A: Baseline baru,B: + Adaptive Attention,B - Tugas 3
+Accuracy,0.7250,0.7877,0.7915,+0.0665
+Balanced accuracy,0.7090,0.5878,0.6043,-0.1047
+Precision (macro),0.5204,0.6117,0.6300,+0.1096
+Recall (macro),0.7090,0.5878,0.6043,-0.1047
+F1 (macro) <- UTAMA,0.5803,0.5871,0.6030,+0.0227
+AUC (OvR macro),0.9207,0.9314,0.9212,+0.0005
+Cohen's Kappa,0.5325,0.5910,0.5899,+0.0574
+Recall melanoma,0.5269,0.4981,0.4915,-0.0354

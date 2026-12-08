@@ -1,0 +1,4 @@
+seed,n_uji,hanya_A_benar,hanya_B_benar,p_value,kesimpulan
+42,1502,84,123,0.00810625909693699,SIGNIFIKAN (B lebih baik)
+1337,1515,51,54,0.8453703188825517,tidak signifikan (B lebih baik)
+2024,1525,114,89,0.09184530038378091,tidak signifikan (A lebih baik)

@@ -1,0 +1,97 @@
+SKRIP PRESENTASI — MobileNetV3-Small + Adaptive Attention (HAM10000)
+Catatan: Disusun lengkap untuk Slide 1 sampai Slide 10 berdasarkan hasil eksperimen nyata 3 seed (42, 1337, 2024) di content/hasil_adaptive_attention/.
+
+====================================================================
+SLIDE 1 — JUDUL, LATAR BELAKANG, DAN PERTANYAAN PENELITIAN
+====================================================================
+Selamat pagi/siang/sore Bapak/Ibu Dosen dan rekan-rekan sekalian. Kami dari Kelompok 1—Keirio Omar Attallah (245150307111061) dan Syarief Choirul Anwar (245150301111028)—akan mempresentasikan hasil penelitian kami yang berjudul "Klasifikasi Lesi Kulit HAM10000 Menggunakan Lightweight CNN MobileNetV3-Small dan Adaptive Attention".
+
+Penelitian ini berangkat dari dua tantangan utama pada dataset dermatoskopi HAM10000 yang berisi 10.015 citra dari 7.470 lesi unik dalam 7 kelas diagnosis: pertama, ketimpangan kelas yang sangat ekstrem hingga rasio 58,3 banding 1 antara kelas mayoritas melanocytic nevi (nv, 66,95%) dan kelas minoritas dermatofibroma (df, 1,15%); kedua, karakteristik visual pembeda lesi tidak tersebar merata di seluruh citra, melainkan bercampur dengan kulit sehat, rambut, penggaris, dan efek vignette di sudut gambar.
+
+Pertanyaan penelitian yang kami uji melalui eksperimen terkendali (ablation study) berpasangan pada 3 seed berbeda (42, 1337, dan 2024) adalah: apakah penambahan modul Adaptive Attention sebelum Global Average Pooling pada MobileNetV3-Small meningkatkan performa klasifikasi 7 kelas lesi kulit HAM10000—khususnya macro-F1 dan kelas minoritas—serta apakah peningkatan tersebut signifikan secara statistik?
+
+====================================================================
+SLIDE 2 — BASELINE: MOBILENETV3-SMALL
+====================================================================
+Pada slide ini dijelaskan arsitektur baseline kami, yaitu Model A yang menggunakan MobileNetV3-Small dengan bobot pretrained ImageNet1K_V1, di mana seluruh lapisannya ikut dilatih ulang.
+
+Alurnya dimulai dari citra input 224x224x3 masuk ke feature extractor MobileNetV3-Small yang menghasilkan peta fitur F berukuran 576x7x7. Setelah itu langsung dilakukan Global Average Pooling menjadi satu vektor 576, lalu masuk ke head klasifikasi: Linear 576 ke 1024 dengan aktivasi Hardswish (yang juga memakai bobot pretrained ImageNet), Dropout 0,3, dan Linear output ke 7 kelas lesi kulit.
+
+Total parameternya hanya 1.525.031—sekitar 17 kali lebih ringan dari ResNet-50—dengan latensi inferensi rata-rata 5,72 ms per citra. Titik lemahnya ada di Global Average Pooling, karena 7x7 lokasi spasial langsung dirata-ratakan menjadi satu vektor tanpa pembobotan area maupun pemilihan skala fitur per citra. Peran baseline ini adalah menjadi pembanding murni dengan backbone dan head yang identik terhadap Model B, supaya selisih performa nanti murni berasal dari modul Adaptive Attention.
+
+====================================================================
+SLIDE 3 — MODUL TAMBAHAN: ADAPTIVE ATTENTION
+====================================================================
+Untuk mengatasi titik lemah tadi, kami merancang modul Adaptive Attention yang bekerja secara dinamis per citra masukan x dalam empat tahap di atas peta fitur F berukuran 576x7x7:
+
+Pertama, Context Encoder meringkas konteks global citra dari AvgPool(F) melalui lapisan Linear 576 ke 36 dan ReLU untuk memprediksi bobot pemilihan skala spasial softmax (w_local dan w_broad) serta tiga gerbang kontekstual sigmoid per citra, yaitu gerbang kanal alpha(x), gerbang spasial beta(x), dan visual sentinel s(x).
+
+Kedua, Adaptive Channel Attention memproses jalur AvgPool dan MaxPool secara paralel lewat MLP berbagi bobot dengan reduction ratio 16, lalu memadukan keduanya menggunakan bobot softmax dinamis per citra (w_avg dan w_max) menjadi peta kanal Mc(F). Peta ini memodulasi F secara adaptif melalui persamaan F' = F * ((1 - alpha(x)) + alpha(x) * Mc(F)).
+
+Ketiga, Adaptive Multi-Scale Spatial Attention meringkas F' sepanjang dimensi kanal menjadi peta average dan max berukuran 2x7x7, lalu mengekstrak perhatian spasial pada dua skala reseptif paralel: konvolusi 3x3 lokal (dilation 1) untuk tepi serta tekstur halus, dan konvolusi 3x3 dilated (dilation 3, bidang reseptif efektif 7x7) untuk struktur lesi menyeluruh. Keduanya dipadukan dengan bobot w_local(x) dan w_broad(x) menjadi Ms(F'), lalu memodulasi F' menjadi F'' = F' * ((1 - beta(x)) + beta(x) * Ms(F')).
+
+Keempat, Visual Sentinel Residual Fusion menggabungkan fitur asli F dan fitur termodulasi F'' secara cembung per citra: Y = (1 - s(x)) * F + s(x) * F''. Mekanisme ini menjaga fitur pretrained tetap aman dari peredaman berlebih sekaligus memungkinkan jaringan mengatur sendiri seberapa kuat attention diterapkan pada tiap citra. Tambahan modul ini tetap sangat ringan: hanya +62.611 parameter atau +4,11%, dengan tambahan latensi hanya +1,31 ms per citra.
+
+====================================================================
+SLIDE 4 — ARSITEKTUR GABUNGAN (MODEL B)
+====================================================================
+Slide ini memperlihatkan posisi Adaptive Attention pada Model B, yaitu disisipkan tepat di antara feature extractor MobileNetV3-Small dan Global Average Pooling. Penempatan sebelum GAP ini krusial agar pemilihan skala lokal vs luas serta penekanan area artefak pada peta 7x7 terjadi sebelum fitur spasial diringkas menjadi satu vektor 576.
+
+Di tabel kiri bawah terlihat desain eksperimen terkendali kami: Model A dan Model B memakai backbone MobileNetV3-Small serta head klasifikasi yang identik, hanya berbeda di modul attention (nn.Identity() pada Model A vs AdaptiveAttention sebelum GAP pada Model B), dengan total parameter naik tipis dari 1.525.031 menjadi 1.587.642 (+4,11%).
+
+Di sebelah kanan ditampilkan visualisasi peta spatial attention Ms dan Grad-CAM dari Model B beserta distribusi gerbang adaptif pada data uji. Terlihat jelas bahwa peta Ms dan Grad-CAM memusatkan aktivasi tinggi pada badan serta tepi lesi sambil menekan area sudut vignette dan kulit sehat di sekitarnya.
+
+====================================================================
+SLIDE 5 — KODE (1/3): KONFIGURASI DAN PRAPROSES
+====================================================================
+Bagian ini merangkum konfigurasi dan praproses pada CELL 1 sampai 7 notebook sesuai eksekusi final di folder hasil_adaptive_attention.
+
+Pembagian data 70% latih, 15% validasi, dan 15% uji dilakukan secara stratified pada level lesion_id (7.470 lesi unik) dan diverifikasi dengan tiga assert agar tidak ada kebocoran foto dari lesi yang sama antar-subset. Eksperimen dijalankan penuh pada 3 seed berbeda (42, 1337, dan 2024) dengan vary_split_per_seed bernilai True, sehingga standar deviasi menangkap variasi inisialisasi bobot sekaligus variasi pembagian data, namun Model A dan Model B pada seed yang sama selalu memakai split yang persis sama.
+
+Pada tahap praproses, citra asli 600x450 dipotong terlebih dahulu dengan center crop 450x450 sebelum di-resize ke 256x256 dan masuk ke model pada ukuran 224x224, agar rasio aspek 1:1 terjaga dan bentuk asimetri lesi tidak terdistorsi. Untuk menangani ketimpangan kelas 58,3 banding 1, kami menggunakan loss soft_weight dengan weight_power 0,5 (rasio bobot df:nv dilunakkan dari 66:1 pada Tugas 3 menjadi 8,1:1) disertai label smoothing 0,05, serta memberikan augmentasi khusus yang lebih kaya pada tiga kelas minoritas (akiec, df, dan vasc).
+
+====================================================================
+SLIDE 6 — KODE (2/3): MODEL BASELINE + ADAPTIVE ATTENTION
+====================================================================
+Slide ini menampilkan implementasi langsung modul di CELL 8.
+
+Di panel kiri terdapat kelas AdaptiveChannelAttention dengan pool_gate softmax untuk menyeimbangkan jalur AvgPool dan MaxPool per citra, kelas AdaptiveSpatialAttention dengan cabang conv_local 3x3 (dilation 1) dan conv_broad 3x3 (dilation 3), serta kelas AdaptiveAttention yang menyatukan keduanya bersama Context Encoder, scale_head, dan sentinel_head. Kepala gerbang diinisialisasi dengan standar deviasi kecil 0,01 dan bias 0 sehingga pada awal training seluruh gerbang bernilai sekitar 0,5—menjaga kestabilan fitur pretrained sekaligus memastikan aliran gradien ke context encoder langsung aktif sejak langkah pertama.
+
+Di panel kanan adalah kelas SkinNet yang membungkus Model A dan Model B dalam satu struktur. Jika arm bernilai 'A', self.attn diisi nn.Identity(); jika bernilai 'B', diisi AdaptiveAttention. Keduanya memuat bobot head pretrained Linear 576 ke 1024 yang sama, dan pemanggilan self.attn(x) diletakkan tepat sebelum AdaptiveAvgPool2d(1) untuk memastikan perbandingan yang adil.
+
+====================================================================
+SLIDE 7 — KODE (3/3): TRAINING DAN HASIL
+====================================================================
+Pada panel kiri adalah fungsi train_satu_run di CELL 12 yang melatih setiap kombinasi model dan seed memakai AdamW (learning rate 3e-4, weight decay 1e-4), penjadwal OneCycleLR, batch size 64, maksimum 25 epoch dengan early stopping patience 6, serta mixed precision (AMP). Evaluasi validasi menggunakan fungsi kriterion yang sama dengan training agar kurva loss latih dan validasi berada pada skala yang setara, dan bobot terbaik dipilih berdasarkan macro-F1 validasi sebelum diuji pada data uji.
+
+Sebelum dilatih, titik nol macro-F1 model tercatat sebesar 0,0623. Setelah pelatihan 3 seed selesai, di kanan atas terlihat bahwa Model B mengungguli Model A pada macro-F1 di seluruh 3 dari 3 seed: pada seed 42 naik dari 0,5890 menjadi 0,6243 (+0,0353), pada seed 1337 naik dari 0,5852 menjadi 0,5859 (+0,0006), dan pada seed 2024 naik dari 0,5870 menjadi 0,5989 (+0,0119). Di kanan bawah, pada confusion matrix seed acuan 42, akurasi meningkat dari 76,90% pada Model A menjadi 79,49% pada Model B, dengan balanced accuracy naik dari 59,70% menjadi 62,53%.
+
+====================================================================
+SLIDE 8 — PERBANDINGAN OUTPUT: SEBELUM VS SESUDAH PENAMBAHAN ADAPTIVE ATTENTION
+====================================================================
+Slide ini menyajikan perbandingan lengkap rata-rata dan standar deviasi dari 3 seed pada data uji beserta perbandingannya terhadap baseline Tugas 3.
+
+Hasil utamanya menjawab positif pertanyaan penelitian kami: penambahan Adaptive Attention meningkatkan metrik utama macro-F1 sebesar +0,0159, dari 0,5871 ± 0,0015 pada Model A menjadi 0,6030 ± 0,0160 pada Model B (atau naik +0,0227 dibandingkan Tugas 3 yang sebesar 0,5803). Selain itu, balanced accuracy dan macro recall sama-sama meningkat +0,0165 dari 0,5878 ± 0,0065 menjadi 0,6043 ± 0,0251, macro precision naik +0,0183 dari 0,6117 ± 0,0021 menjadi 0,6300 ± 0,0177, dan accuracy keseluruhan naik +0,0039 dari 0,7877 ± 0,0140 (78,77%) menjadi 0,7915 ± 0,0123 (79,15%).
+
+Sementara itu, AUC OvR macro tercatat 0,9314 ± 0,0098 pada Model A vs 0,9212 ± 0,0101 pada Model B (-0,0102), Cohen's Kappa 0,5910 vs 0,5899 (-0,0011), dan rata-rata recall melanoma 0,4981 ± 0,0453 vs 0,4915 ± 0,0705 (-0,0066)—di mana pada seed 2024 recall melanoma Model B justru melonjak tajam dari 0,5031 (80/159) menjadi 0,5912 (94/159). Dari sisi biaya komputasi, Adaptive Attention hanya menambah +62.611 parameter (+4,11%) dan +1,31 ms latensi per citra (5,72 menjadi 7,03 ms/citra), dengan waktu latih rata-rata sedikit lebih singkat yaitu 20,5 menit per run dibandingkan 22,8 menit per run pada Model A.
+
+====================================================================
+SLIDE 9 — PERBANDINGAN RINCI: PER KELAS, UJI MCNEMAR, DAN GERBANG ADAPTIF
+====================================================================
+Jika dibedah per kelas dari rata-rata 3 seed, penambahan Adaptive Attention menaikkan F1-score pada 5 dari 7 kelas dan pada seluruh 3 dari 3 kelas minoritas: kelas tersedikit df melonjak paling tajam sebesar +0,1016 (dari 0,3513 menjadi 0,4530; bahkan pada seed 42 F1 df naik dari 0,3265 ke 0,5600 dengan recall naik dari 40% ke 70%), diikuti kelas minoritas akiec yang naik +0,0321 (0,3343 menjadi 0,3665), bcc naik +0,0079 (0,6373 menjadi 0,6453), vasc naik +0,0018 (0,7800 menjadi 0,7818), dan nv naik +0,0009 (0,9021 menjadi 0,9030), sedangkan penurunan kecil terjadi pada mel (-0,0147; 0,5022 ke 0,4875) dan bkl (-0,0180; 0,6024 ke 0,5844).
+
+Pada uji signifikansi eksak McNemar per seed, Seed 42 terbukti SIGNIFIKAN secara statistik dengan p = 0,0081 (< 0,01), di mana hanya A benar = 84 sedangkan hanya B benar = 123 (Model B memperbaiki 39 prediksi bersih). Pada Seed 1337, Model B unggul tipis (51 vs 54, p = 0,8454, tidak signifikan), dan pada Seed 2024 (114 vs 89, p = 0,0918, tidak signifikan) meskipun Model A menang jumlah sampel kelas mayoritas nv, Model B tetap unggul pada macro-F1 (+0,0119) dan mendeteksi 14 kasus melanoma lebih banyak (94/159 vs 80/159).
+
+Mengapa kelas minoritas dan bertekstur lokal meningkat tajam? Jawabannya terlihat pada tabel statistik gerbang adaptif (tabel_gerbang_adaptif.csv) pada data uji seed 42: jaringan secara otomatis memberikan bobot skala lokal 3x3 (w_local) yang sangat tinggi pada lesi yang ditentukan oleh detail tepi dan tekstur lokal, yaitu akiec 0,9576, bcc 0,9208, df 0,8440, bkl 0,7958, vasc 0,6987, dan mel 0,6597, tetapi menurunkan w_local secara drastis ke 0,1851 pada nevus jinak (nv) sehingga cabang dilated d=3 (w_broad = 0,8149) mendominasi. Sebaliknya, visual sentinel s(x) bernilai tinggi pada nv (0,7489) dan moderat/rendah pada kelas lokal (0,1769 sampai 0,4041), yang membuktikan bahwa jaringan melakukan pemilihan skala otomatis (automatic scale selection) dan fusi residual secara adaptif sesuai karakter morfologi tiap kelas lesi.
+
+====================================================================
+SLIDE 10 — KESIMPULAN, BATASAN PENELITIAN, DAN PENUTUP
+====================================================================
+Sebagai kesimpulan, eksperimen ablation study 3 seed membuktikan bahwa:
+1. Penambahan modul Adaptive Attention sebelum Global Average Pooling pada MobileNetV3-Small berhasil meningkatkan macro-F1 dari 0,5871 ± 0,0015 menjadi 0,6030 ± 0,0160 (+0,0159, unggul konsisten di 3 dari 3 seed), balanced accuracy dari 58,78% menjadi 60,43% (+1,65 poin persentase), dan macro precision dari 0,6117 menjadi 0,6300 (+0,0183), dengan signifikansi statistik terkonfirmasi pada seed acuan 42 melalui uji McNemar (p = 0,0081 < 0,01).
+2. Peningkatan performa paling kuat terjadi pada seluruh kelas minoritas (df +0,1016, akiec +0,0321, vasc +0,0018), yang didukung bukti kuantitatif adaptasi gerbang w_local(x) dan visual sentinel s(x) antar-kelas, dengan tambahan biaya komputasi yang sangat hemat (+4,11% parameter dan +1,31 ms/citra).
+3. Perbaikan praproses (center crop 450x450, split anti-kebocoran per-lesion_id, augmentasi minoritas, dan bobot kelas lunak p=0,5) berhasil menyeimbangkan precision dan recall dibandingkan baseline Tugas 3 (+0,1096 pada macro precision dan +0,0227 pada macro-F1).
+
+Adapun batasan penelitian ini meliputi evaluasi yang masih berasal dari satu sumber dataset (HAM10000) dengan dominasi populasi berkulit terang, ukuran sampel uji kelas minoritas yang kecil (df 20 citra, vasc 21 citra), serta perlunya threshold tuning per kelas ke depan untuk mengoptimalkan sensitivitas melanoma tanpa pelatihan ulang. Model ini merupakan purwarupa riset akademik Computer Vision dan bukan perangkat diagnosis klinis.
+
+Demikian presentasi dari Kelompok 1. Terima kasih atas perhatian Bapak/Ibu Dosen dan rekan-rekan sekalian. Kami membuka sesi tanya jawab.

@@ -1,0 +1,3 @@
+seed,pembanding,hanya_pembanding,hanya_B,p_value,signifikan_005
+42,MobileNetV3-Large,114,86,0.055965740494264664,False
+42,EfficientNet-B0,124,100,0.12416342132229323,False
